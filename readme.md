@@ -71,6 +71,38 @@ closes the sockets, and unlocks and unmaps the page.
 Terminus. It installs an animated overlay that remains active after Demo exits.
 Reboot before retrying if `Documents/bulk_session.open` survives a run.
 
+### 0x1Break demo (iPhone16,2 / 24A446)
+
+This fork turns `Demo` into a single-button **0x1Break** app for
+`iPhone16,2` / `24A446`:
+
+- The app icon and the SpringBoard overlay use the 0x1Break logo
+  (`demo/app/Assets.xcassets/AppIcon.appiconset/appicon-1024.png` and
+  `demo/app/revealer_squircle.png`).
+- Tapping **run 0x1Break** runs KASLR recovery, the Terminus kernel R/W setup,
+  then the Duo RemoteCall into SpringBoard. On success the app exits and the
+  logo bounces edge-to-edge in a full-screen SpringBoard overlay.
+- The exact-build kernelcache is bundled as
+  `resources/kernelcache.iphone16,2-24A446` (sha256
+  `71d3232aff357cf0e26d7252230cbcbc366b1f48d902de3d7fa5c13feea6f243`), so no
+  network download is needed at runtime.
+- SpringBoard's PID is resolved from `kern.proc.all` and then the verified PID
+  hash table; the `allproc` value in the `iPhone16,2` / `24A446` profile is
+  kept only as a fallback because it was observed empty/unusable on device.
+- If a run fails, the app shows the last failure line on-screen and uploads the
+  tail of `Documents/Demo.log` over HTTPS to a private `ntfy.sh` topic so the
+  failure can be read over the air without a cable. The full log is also
+  available in the app's Documents directory (`UIFileSharingEnabled`).
+
+#### Building the unsigned IPA
+
+`.github/workflows/build-unsigned-ipa.yml` builds `Demo` unsigned on a
+GitHub-hosted macOS runner and packages `Payload/Demo.app` with the bundled
+exact kernelcache as `0x1Break-Terminus-unsigned.ipa`. The app is not signed;
+sign/sideload it with your own certificate. Local builds require an Xcode
+installation with a compatible iOS SDK (Xcode 27 requires Apple silicon and
+macOS Tahoe 26.6 or later).
+
 ## KASLR slide recovery
 
 Terminus now recovers the slide from freed kernel-stack pages. A truncated
@@ -128,7 +160,8 @@ The `iPhone16,2` / `24A446` profile is runtime-validated on iPhone 15 Pro Max.
 It keeps the older 39-bit `0xfffffff...` kernel VA layout and runs the Duo
 RemoteCall path with the x1 24A446 thread offsets shifted by -0x10. RemoteCall
 and the overlay window were verified on the exact build (`getpid` returns 37,
-`overlay=PASS`).
+`overlay=PASS`). SpringBoard is resolved by PID from `kern.proc.all` and the
+exact PID hash table rather than relying on the profile's `allproc` guess.
 
 ## Credits
 
