@@ -981,6 +981,44 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                                 uint64_t *procOut, pid_t *pidOut,
                                 NSError **error) {
     const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+    /* Resolve the live PID from kern.proc.all, then use the exact PID hash
+     * path.  The 24A446 allproc head in the profile is only a guesstimate
+     * and was observed pointing at an empty/unusable list on-device. */
+    if (wanted && *wanted) {
+        int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
+        size_t len = 0;
+        if (sysctl(mib, 4, NULL, &len, NULL, 0) == 0 && len > 0 &&
+            len <= 8 * 1024 * 1024) {
+            void *buf = malloc(len);
+            if (buf) {
+                if (sysctl(mib, 4, buf, &len, NULL, 0) == 0) {
+                    size_t count = len / sizeof(struct kinfo_proc);
+                    struct kinfo_proc *kp = (struct kinfo_proc *)buf;
+                    for (size_t i = 0; i < count; i++) {
+                        char name[17] = {0};
+                        memcpy(name, kp[i].kp_proc.p_comm, 16);
+                        if (strncmp(name, wanted, 16) == 0) {
+                            pid_t livePid = kp[i].kp_proc.p_pid;
+                            RCLog(gRCProcFindLogger,
+                                  @"RC DUO PROC-FIND sysctl_name=%s pid=%d",
+                                  wanted, livePid);
+                            NSError *pidError = nil;
+                            if (RCResolveProcByPID(livePid, slide, procOut,
+                                                   &pidError)) {
+                                if (pidOut) *pidOut = livePid;
+                                free(buf);
+                                return YES;
+                            }
+                            if (error) *error = pidError;
+                            free(buf);
+                            return NO;
+                        }
+                    }
+                }
+                free(buf);
+            }
+        }
+    }
     uint64_t raw = 0;
     if (!wanted || !*wanted ||
         !RCRead64(o->allproc + slide, &raw, error,
