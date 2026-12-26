@@ -7,12 +7,27 @@
 #import "rc_compat.h"
 #import "remotecall.h"
 
+static NSString *gDemoLastFailure;
+static NSLock *gDemoFailureLock;
+
+const char *DemoLastFailureText(void)
+{
+    static char buffer[1024];
+    [gDemoFailureLock lock];
+    NSString *line = [gDemoLastFailure copy];
+    [gDemoFailureLock unlock];
+    const char *utf8 = line.UTF8String ?: "";
+    strlcpy(buffer, utf8, sizeof(buffer));
+    return buffer;
+}
+
 static void DemoLog(NSString *line)
 {
     NSLog(@"[Demo] %@", line);
     static NSFileHandle *handle;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        gDemoFailureLock = [NSLock new];
         NSString *path = [NSHomeDirectory()
             stringByAppendingPathComponent:@"Documents/Demo.log"];
         [NSFileManager.defaultManager createFileAtPath:path
@@ -21,6 +36,13 @@ static void DemoLog(NSString *line)
         handle = [NSFileHandle fileHandleForWritingAtPath:path];
         [handle seekToEndOfFile];
     });
+
+    if ([line rangeOfString:@"fail" options:NSCaseInsensitiveSearch].location !=
+        NSNotFound) {
+        [gDemoFailureLock lock];
+        gDemoLastFailure = [line copy];
+        [gDemoFailureLock unlock];
+    }
 
     NSData *data = [[line stringByAppendingString:@"\n"]
         dataUsingEncoding:NSUTF8StringEncoding];
@@ -69,6 +91,8 @@ static BOOL RunDuo(void (^report)(DemoPhase))
     }
     return passed;
 }
+
+const char *DemoLastFailureText(void);
 
 static BOOL RunLegacy(KRWInfo info, void (^report)(DemoPhase))
 {

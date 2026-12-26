@@ -44,9 +44,19 @@ struct ContentView: View {
             Button(action: run) {
                 Text(title)
                     .foregroundColor(isBlue ? .blue : .primary)
+                    .multilineTextAlignment(.center)
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
+            if phase == .failed {
+                Text(String(cString: DemoLastFailureText()))
+                    .font(.footnote)
+                    .foregroundColor(.red)
+                    .multilineTextAlignment(.leading)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+            }
             Spacer()
         }
         .navigationTitle("0x1Break")
