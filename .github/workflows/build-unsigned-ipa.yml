@@ -2,6 +2,7 @@ name: Build 0x1Break Terminus unsigned IPA
 
 on:
   push:
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:

@@ -6,9 +6,57 @@
 #import "krw.h"
 #import "rc_compat.h"
 #import "remotecall.h"
+#import <stdatomic.h>
 
 static NSString *gDemoLastFailure;
 static NSLock *gDemoFailureLock;
+
+/* Over-the-air diagnostics: send the tail of Demo.log to a private ntfy topic
+ * so failures can be inspected without a cable or local network access. */
+static NSString *const kDemoOTALogURL =
+    @"https://ntfy.sh/0x1break-log-8c4f2a91d7e35b6f";
+static _Atomic int gDemoOTAInFlight;
+static _Atomic int gDemoOTAPending;
+
+void DemoUploadLogOTA(void)
+{
+    if (atomic_exchange(&gDemoOTAInFlight, 1)) {
+        atomic_store(&gDemoOTAPending, 1);
+        return;
+    }
+    NSString *path = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/Demo.log"];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) {
+        atomic_store(&gDemoOTAInFlight, 0);
+        return;
+    }
+    const NSUInteger maxBytes = 3800;
+    if (data.length > maxBytes) {
+        data = [data subdataWithRange:
+            NSMakeRange(data.length - maxBytes, maxBytes)];
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest
+        requestWithURL:[NSURL URLWithString:kDemoOTALogURL]];
+    request.HTTPMethod = @"POST";
+    request.timeoutInterval = 15;
+    [request setValue:@"text/plain; charset=utf-8"
+        forHTTPHeaderField:@"Content-Type"];
+    [request setValue:@"0x1Break log" forHTTPHeaderField:@"Title"];
+    request.HTTPBody = data;
+    NSURLSessionDataTask *task = [NSURLSession.sharedSession
+        dataTaskWithRequest:request
+        completionHandler:^(NSData *body, NSURLResponse *response,
+                            NSError *error) {
+            if (error) {
+                NSLog(@"[Demo] OTA upload error: %@",
+                      error.localizedDescription);
+            }
+            atomic_store(&gDemoOTAInFlight, 0);
+            if (atomic_exchange(&gDemoOTAPending, 0)) DemoUploadLogOTA();
+        }];
+    [task resume];
+}
 
 const char *DemoLastFailureText(void)
 {
@@ -49,6 +97,17 @@ static void DemoLog(NSString *line)
     @try {
         [handle writeData:data];
     } @catch (__unused NSException *exception) {
+    }
+
+    BOOL failed = [line rangeOfString:@"fail"
+                              options:NSCaseInsensitiveSearch].location !=
+        NSNotFound;
+    if (failed || [line containsString:@"RC DUO"] ||
+        [line containsString:@"krw ready"] ||
+        [line containsString:@"KASLR RESOLVED"] ||
+        [line containsString:@"KRW_API INIT"] ||
+        [line containsString:@"KRW POINTERS"]) {
+        DemoUploadLogOTA();
     }
 }
 
@@ -91,8 +150,6 @@ static BOOL RunDuo(void (^report)(DemoPhase))
     }
     return passed;
 }
-
-const char *DemoLastFailureText(void);
 
 static BOOL RunLegacy(KRWInfo info, void (^report)(DemoPhase))
 {

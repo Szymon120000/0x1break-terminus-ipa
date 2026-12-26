@@ -82,6 +82,10 @@ struct ContentView: View {
                     phase = mapped
                     if mapped == .failed {
                         UIApplication.shared.isIdleTimerDisabled = false
+                        DemoUploadLogOTA()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            DemoUploadLogOTA()
+                        }
                     } else if mapped == .done {
                         // Drop to the Home Screen so the SpringBoard overlay
                         // is what remains on screen, then exit the app.

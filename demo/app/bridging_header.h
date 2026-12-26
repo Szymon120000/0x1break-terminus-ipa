@@ -20,3 +20,6 @@ void RemoteCallRun(void (^phase)(DemoPhase phase));
 
 /// Last logged failure line, for on-screen diagnostics.
 const char *DemoLastFailureText(void);
+
+/// Uploads the tail of Demo.log over the air for diagnostics.
+void DemoUploadLogOTA(void);
