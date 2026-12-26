@@ -3,6 +3,10 @@ name: Build 0x1Break Terminus unsigned IPA
 on:
   push:
     branches: ["**"]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE.txt"
+      - ".gitignore"
   workflow_dispatch:
 
 permissions:

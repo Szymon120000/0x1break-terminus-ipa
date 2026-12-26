@@ -1,3 +1,11 @@
+> [!WARNING]
+> **Experimental — may fail, panic, or reboot the device.** This fork's
+> 0x1Break demo targets only `iPhone16,2` on iOS 27.0.1 (`24A446`). It runs a
+> kernel exploit and is not end-to-end verified: KASLR and kernel R/W run on
+> device, but the RemoteCall overlay path has not yet completed in our tests.
+> There is no jailbreak, and crashes, panics, or reboots are not success. Use
+> at your own risk, keep a backup, and do not use on a daily-driver device.
+
 # Terminus
 
 Terminus is an Apple Neural Engine kernel read/write primitive supporting iOS
