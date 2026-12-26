@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> **This repository has been merged into [`Szymon120000/0x1Break`](https://github.com/Szymon120000/0x1Break).**
+> The source now lives in [`0x1Break/terminus-ipa/`](https://github.com/Szymon120000/0x1Break/tree/main/terminus-ipa),
+> CI runs from the root workflow there, and all IPA releases are published at
+> https://github.com/Szymon120000/0x1Break/releases . This repository is archived
+> and kept only so old links keep working.
+
 > [!WARNING]
 > **Experimental — may fail, panic, or reboot the device.** This fork's
 > 0x1Break demo targets only `iPhone16,2` on iOS 27.0.1 (`24A446`). It runs a
