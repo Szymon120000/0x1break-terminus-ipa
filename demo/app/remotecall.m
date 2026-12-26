@@ -2212,9 +2212,9 @@ int rc_run(void (^progress)(NSInteger stage))
     size_t offKeyBY = len;
     strcpy(table + len, "y"); len += sizeof("y");
     size_t offDurX = len;
-    strcpy(table + len, "2.4"); len += sizeof("2.4");
+    strcpy(table + len, "4.0"); len += sizeof("4.0");
     size_t offDurY = len;
-    strcpy(table + len, "3.2"); len += sizeof("3.2");
+    strcpy(table + len, "10.1"); len += sizeof("10.1");
     size_t offStar = len;
     strcpy(table + len, "star.fill"); len += sizeof("star.fill");
     if (len > RC_TABLE_MAX) return -1;
@@ -2310,7 +2310,7 @@ int rc_run(void (^progress)(NSInteger stage))
                                    keyX, 0, 0, 0) : 0;
     uint64_t n50 = rc_msg(&s, numCls, "numberWithInt:", 1, 50, 0, 0, 0);
     if (animX && n50) rc_msg(&s, animX, "setFromValue:", 1, n50, 0, 0, 0);
-    uint64_t n325 = rc_msg(&s, numCls, "numberWithInt:", 1, 325, 0, 0, 0);
+    uint64_t n325 = rc_msg(&s, numCls, "numberWithInt:", 1, 380, 0, 0, 0);
     NSLog(@"[rc] demo: phase 2 done, restoring for run-loop checkin");
     rc_session_stop(&s, 8000);
     usleep(RC_PHASE_PAUSE_US);
@@ -2342,7 +2342,7 @@ int rc_run(void (^progress)(NSInteger stage))
     uint64_t animY = keyY ? rc_msg(&s, animCls, "animationWithKeyPath:", 1,
                                    keyY, 0, 0, 0) : 0;
     if (animY && n50) rc_msg(&s, animY, "setFromValue:", 1, n50, 0, 0, 0);
-    uint64_t n617 = rc_msg(&s, numCls, "numberWithInt:", 1, 617, 0, 0, 0);
+    uint64_t n617 = rc_msg(&s, numCls, "numberWithInt:", 1, 882, 0, 0, 0);
     if (animY && n617) rc_msg(&s, animY, "setToValue:", 1, n617, 0, 0, 0);
     rc_session_call(&s, atofFn, (uint64_t[]){buf + offDurY}, 1, 8000);
     if (animY) rc_msg(&s, animY, "setDuration:", 0, 0, 0, 0, 0);

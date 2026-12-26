@@ -18,7 +18,7 @@ struct ContentView: View {
 
     private var title: String {
         switch phase {
-        case .idle: return "do it"
+        case .idle: return "run 0x1Break"
         case .failed: return "failed — reboot and try again"
         case .kaslr: return "defeating kASLR..."
         case .exploit: return "running exploit..."
@@ -49,7 +49,7 @@ struct ContentView: View {
             .disabled(!isEnabled)
             Spacer()
         }
-        .navigationTitle("Demo")
+        .navigationTitle("0x1Break")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if CommandLine.arguments.contains("--auto-run") {

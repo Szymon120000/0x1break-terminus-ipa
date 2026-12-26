@@ -9266,8 +9266,8 @@ static BOOL RCDuoRunOverlay(
     RC_DUO_APPEND_TEXT(offsetKeyY, "position.y");
     RC_DUO_APPEND_TEXT(offsetKeyBX, "x");
     RC_DUO_APPEND_TEXT(offsetKeyBY, "y");
-    RC_DUO_APPEND_TEXT(offsetDurationX, "2.4");
-    RC_DUO_APPEND_TEXT(offsetDurationY, "3.2");
+    RC_DUO_APPEND_TEXT(offsetDurationX, "4.0");
+    RC_DUO_APPEND_TEXT(offsetDurationY, "10.1");
     RC_DUO_APPEND_TEXT(offsetStar, "star.fill");
 #undef RC_DUO_APPEND_TEXT
     if (length > sizeof(table)) return NO;
@@ -9435,7 +9435,7 @@ static BOOL RCDuoRunOverlay(
         return NO;
     if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
             exceptionPort, pending, pendingActive, objcMsgSend, numberClass,
-            "numberWithInt:", 1, 325, 0, 0, 0, &number325, logger, error))
+            "numberWithInt:", 1, 380, 0, 0, 0, &number325, logger, error))
         return NO;
 
     if (!RCDuoRemotePhasePause(signer, targetThread, targetOriginalOptions,
@@ -9505,7 +9505,7 @@ static BOOL RCDuoRunOverlay(
         return NO;
     if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
             exceptionPort, pending, pendingActive, objcMsgSend, numberClass,
-            "numberWithInt:", 1, 617, 0, 0, 0, &number617, logger, error))
+            "numberWithInt:", 1, 882, 0, 0, 0, &number617, logger, error))
         return NO;
     if (animationY && number617 && !RCDuoRemoteMessage(
             signer, targetThread, targetOriginalOptions, exceptionPort,
