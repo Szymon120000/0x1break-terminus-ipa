@@ -94,13 +94,16 @@ This fork turns `Demo` into a single-button **0x1Break** app for
   `resources/kernelcache.iphone16,2-24A446` (sha256
   `71d3232aff357cf0e26d7252230cbcbc366b1f48d902de3d7fa5c13feea6f243`), so no
   network download is needed at runtime.
-- SpringBoard's PID is resolved from `kern.proc.all` and then the verified PID
-  hash table; the `allproc` value in the `iPhone16,2` / `24A446` profile is
-  kept only as a fallback because it was observed empty/unusable on device.
-- If a run fails, the app shows the last failure line on-screen and uploads the
-  tail of `Documents/Demo.log` over HTTPS to a private `ntfy.sh` topic so the
-  failure can be read over the air without a cable. The full log is also
-  available in the app's Documents directory (`UIFileSharingEnabled`).
+- SpringBoard is resolved by walking the exact-build `allproc` list
+  (`0xfffffff00b364580` on `24A446`), reading `p_pid` at `proc+0x60` and
+  `p_comm` at `proc+0x55c`. A sandboxed app cannot enumerate other processes
+  through `sysctl(KERN_PROC_ALL)`, so that path only acts as an optional fast
+  path; the PID hash table remains a fallback.
+- If a run fails or reaches a RemoteCall milestone, the app shows the last
+  failure line on-screen and uploads the tail of `Documents/Demo.log` over
+  HTTPS to a private `ntfy.sh` topic (with `ntfy.adminforge.de` as fallback and
+  retries) so the log can be read over the air without a cable. The full log
+  is also available in the app's Documents directory (`UIFileSharingEnabled`).
 
 #### Building the unsigned IPA
 
@@ -164,12 +167,14 @@ The `iPhone19,2` / `24A446` profile is runtime-validated on iPhone 18 Pro. Its
 `arm64e.x1` kernel layout, H18 carrier planes, scratch window, standard kernel
 I/O proof and acknowledged bulk session were all verified on the exact build.
 
-The `iPhone16,2` / `24A446` profile is runtime-validated on iPhone 15 Pro Max.
-It keeps the older 39-bit `0xfffffff...` kernel VA layout and runs the Duo
-RemoteCall path with the x1 24A446 thread offsets shifted by -0x10. RemoteCall
-and the overlay window were verified on the exact build (`getpid` returns 37,
-`overlay=PASS`). SpringBoard is resolved by PID from `kern.proc.all` and the
-exact PID hash table rather than relying on the profile's `allproc` guess.
+The `iPhone16,2` / `24A446` profile keeps the older 39-bit `0xfffffff...`
+kernel VA layout. KASLR recovery and kernel R/W have been runtime-validated on
+iPhone 15 Pro Max with the exact kernelcache. The Duo RemoteCall path uses the
+x1 24A446 thread offsets shifted by -0x10; its overlay completion has not yet
+been reproduced in this fork, so the path is experimental. The earlier
+`allproc` and `proc_name` values in the profile were wrong (`allproc` read zero
+and `proc_name` pointed at `p_name` instead of `p_comm`) and have been corrected
+from the exact kernelcache disassembly.
 
 ## Credits
 

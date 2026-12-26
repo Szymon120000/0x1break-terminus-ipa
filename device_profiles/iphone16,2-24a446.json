@@ -106,7 +106,7 @@
   "remotecall": {
     "target": "RCDemoTargetX1Phone24A446",
     "duo_target": "KRWDuoRemoteCallTarget24A446H18Phone16",
-    "allproc": "0xfffffff00b31da48",
+    "allproc": "0xfffffff00b364580",
     "pid_hash_descriptor": "0xfffffff00b3a4208",
     "platform_task_policy": "0 (unresolved); bypass skipped",
     "thread_control_port": "0x448",
@@ -124,7 +124,7 @@
       "0x3b8",
       "0x3c0"
     ],
-    "status": "RemoteCall milestone validated: getpid=37 (SpringBoard) and overlay window PASS",
+    "status": "Kernel KASLR and KRW runtime-validated on device. RemoteCall/overlay not yet reproduced in this fork; earlier overlay validation claim is unverified.",
     "note": "iPhone16,2/24A446 uses the old 0xfffffff... 39-bit VA kernel layout. Thread offsets are the x1 24A446 table minus 0x10; ast 0x42c and the four mach_exc stores 0x3b0/0x3b4/0x3b8/0x3c0 were confirmed in the kernelcache disassembly (function at 0xfffffff00a8343c0). Worker pointer canonicalization must use the 39-bit layout (mask 0x7fffffffff, sign 0x4000000000).",
     "proc_pid_hash_link": "0xa0",
     "proc_pid": "0x60",
@@ -133,10 +133,10 @@
     "session_hash": "0xfffffff00b3a5218",
     "validation": {
       "date": "2026-12-26",
-      "result": "RC DUO PASS function=remote-call pid=37 thread=0xffffffe5ec4bb870",
-      "overlay": "RC DUO CALL overlay=PASS window=0x00000078231d9c00 image_view=0x0000007815e9a800 restore=outer-run-loop",
-      "restore": "RC DUO RESTORE fields=exact verified=1 repeat_exception=0",
-      "reboot": "target_handler_retained=1 reason=threads-ro-rotated reboot_required=1"
-    }
+      "result": "unverified: upstream validation record retained for reference only; this fork has not reached RemoteCall pass on device"
+    },
+    "proc_name": "0x55c",
+    "proc_name_note": "p_comm (17 bytes) at proc+0x55c; proc+0x56d is the 33-byte p_name. Verified against proc_iterate and stackshot name handling in the 24A446 kernelcache.",
+    "allproc_note": "proclist head loaded by proc_iterate (adrp 0xb364000 + 0x580) in the exact 24A446 kernelcache; the previous 0xfffffff00b31da48 value read zero on device."
   }
 }

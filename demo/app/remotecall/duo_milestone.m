@@ -981,19 +981,33 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                                 uint64_t *procOut, pid_t *pidOut,
                                 NSError **error) {
     const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
-    /* Resolve the live PID from kern.proc.all, then use the exact PID hash
-     * path.  The 24A446 allproc head in the profile is only a guesstimate
-     * and was observed pointing at an empty/unusable list on-device. */
+    /* A sandboxed iOS app cannot enumerate other processes with
+     * sysctl(KERN_PROC_ALL): it fails with EPERM or returns only the caller.
+     * Keep it as an optional fast path, then walk the exact-build allproc
+     * list.  On 24A446 that list head is 0xfffffff00b364580, p_list.le_next
+     * is proc+0, p_comm is proc+0x55c and p_pid is proc+0x60. */
     if (wanted && *wanted) {
         int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
         size_t len = 0;
-        if (sysctl(mib, 4, NULL, &len, NULL, 0) == 0 && len > 0 &&
-            len <= 8 * 1024 * 1024) {
+        errno = 0;
+        int rc = sysctl(mib, 4, NULL, &len, NULL, 0);
+        int firstErrno = errno;
+        if (rc != 0 || len == 0 || len > 8 * 1024 * 1024) {
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND sysctl_proc_all unavailable rc=%d errno=%d len=%zu",
+                  rc, firstErrno, len);
+        } else {
             void *buf = malloc(len);
             if (buf) {
-                if (sysctl(mib, 4, buf, &len, NULL, 0) == 0) {
-                    size_t count = len / sizeof(struct kinfo_proc);
+                size_t got = len;
+                errno = 0;
+                int rc2 = sysctl(mib, 4, buf, &got, NULL, 0);
+                int secondErrno = errno;
+                if (rc2 == 0) {
+                    size_t count = got / sizeof(struct kinfo_proc);
                     struct kinfo_proc *kp = (struct kinfo_proc *)buf;
+                    RCLog(gRCProcFindLogger,
+                          @"RC DUO PROC-FIND sysctl_proc_all count=%zu", count);
                     for (size_t i = 0; i < count; i++) {
                         char name[17] = {0};
                         memcpy(name, kp[i].kp_proc.p_comm, 16);
@@ -1007,6 +1021,7 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                                                    &pidError)) {
                                 if (pidOut) *pidOut = livePid;
                                 free(buf);
+                                if (error) *error = nil;
                                 return YES;
                             }
                             if (error) *error = pidError;
@@ -1014,35 +1029,99 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                             return NO;
                         }
                     }
+                } else {
+                    RCLog(gRCProcFindLogger,
+                          @"RC DUO PROC-FIND sysctl_proc_all read_failed rc=%d errno=%d len=%zu",
+                          rc2, secondErrno, got);
                 }
                 free(buf);
             }
         }
     }
+
+    if (!wanted || !*wanted) {
+        if (error) *error = RCError(24, @"empty process name");
+        return NO;
+    }
+    uint64_t headAddress = o->allproc + slide;
     uint64_t raw = 0;
-    if (!wanted || !*wanted ||
-        !RCRead64(o->allproc + slide, &raw, error,
-                  @"allproc.lh_first")) return NO;
+    NSError *readError = nil;
+    if (!RCRead64(headAddress, &raw, &readError,
+                  @"allproc.lh_first")) {
+        RCLog(gRCProcFindLogger,
+              @"RC DUO PROC-FIND allproc_head_failed addr=0x%016llx err=%@",
+              (unsigned long long)headAddress,
+              readError.localizedDescription ?: @"?");
+        if (error) *error = readError;
+        return NO;
+    }
     uint64_t proc = RCPointerForAccess(raw);
-    for (unsigned index = 0; index < 4096 && RCIsKernelPointer(proc);
-         ++index) {
-        char name[17] = {0};
-        uint32_t pid = 0;
-        if (!RCRead(proc + o->proc_name, name, sizeof(name) - 1, error,
-                    @"proc.p_comm") ||
-            !RCRead32(proc + o->proc_pid, &pid, error, @"proc.p_pid")) {
-            return NO;
+    RCLog(gRCProcFindLogger,
+          @"RC DUO PROC-FIND allproc_head addr=0x%016llx raw=0x%016llx proc=0x%016llx",
+          (unsigned long long)headAddress, (unsigned long long)raw,
+          (unsigned long long)proc);
+    if (!RCIsKernelPointer(proc)) {
+        if (error) *error = RCError(24,
+            @"allproc head was not a valid kernel process pointer");
+        return NO;
+    }
+    for (unsigned index = 0; index < 4096; ++index) {
+        char comm[17] = {0};
+        char longName[33] = {0};
+        uint32_t pid = UINT32_MAX;
+        NSError *fieldError = nil;
+        if (!RCRead32(proc + o->proc_pid, &pid, &fieldError,
+                      @"proc.p_pid") ||
+            !RCRead(proc + o->proc_name, comm, sizeof(comm) - 1,
+                    &fieldError, @"proc.p_comm")) {
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND allproc_field_failed index=%u proc=0x%016llx err=%@",
+                  index, (unsigned long long)proc,
+                  fieldError.localizedDescription ?: @"?");
+            break;
         }
-        if (strncmp(name, wanted, sizeof(name) - 1) == 0) {
+        if (index < 8 || strncmp(comm, "Spring", 6) == 0) {
+            NSError *nameError = nil;
+            if (!RCRead(proc + 0x56d, longName, sizeof(longName) - 1,
+                        &nameError, @"proc.p_name")) {
+                longName[0] = '\0';
+            }
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND allproc index=%u proc=0x%016llx pid=%u comm=%s name=%s",
+                  index, (unsigned long long)proc, pid, comm, longName);
+        }
+        if (strncmp(comm, wanted, 16) == 0) {
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND allproc_hit index=%u proc=0x%016llx pid=%u comm=%s",
+                  index, (unsigned long long)proc, pid, comm);
             *procOut = proc;
             if (pidOut) *pidOut = (pid_t)pid;
+            if (error) *error = nil;
             return YES;
         }
-        if (!RCRead64(proc + o->proc_list_next, &raw, error,
-                      @"proc.p_list.le_next")) return NO;
-        if (!raw) break;
-        uint64_t next = RCPointerForAccess(raw);
-        if (next == proc) break;
+        uint64_t nextRaw = 0;
+        if (!RCRead64(proc + o->proc_list_next, &nextRaw, &fieldError,
+                      @"proc.p_list.le_next")) {
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND allproc_next_failed index=%u proc=0x%016llx err=%@",
+                  index, (unsigned long long)proc,
+                  fieldError.localizedDescription ?: @"?");
+            break;
+        }
+        if (!nextRaw) {
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND allproc_end index=%u last=0x%016llx",
+                  index, (unsigned long long)proc);
+            break;
+        }
+        uint64_t next = RCPointerForAccess(nextRaw);
+        if (!RCIsKernelPointer(next) || next == proc) {
+            RCLog(gRCProcFindLogger,
+                  @"RC DUO PROC-FIND allproc_bad_next index=%u proc=0x%016llx raw=0x%016llx",
+                  index, (unsigned long long)proc,
+                  (unsigned long long)nextRaw);
+            break;
+        }
         proc = next;
     }
     if (error) *error = RCError(24, [NSString stringWithFormat:

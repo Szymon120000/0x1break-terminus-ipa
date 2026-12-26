@@ -11,51 +11,109 @@
 static NSString *gDemoLastFailure;
 static NSLock *gDemoFailureLock;
 
-/* Over-the-air diagnostics: send the tail of Demo.log to a private ntfy topic
- * so failures can be inspected without a cable or local network access. */
-static NSString *const kDemoOTALogURL =
-    @"https://ntfy.sh/0x1break-log-8c4f2a91d7e35b6f";
+/* Over-the-air diagnostics: send the tail of Demo.log to a private ntfy
+ * topic so failures can be inspected without a cable or local network access.
+ * ntfy.sh is the primary endpoint; adminforge is a fallback if the primary
+ * is blocked on the phone's network. */
+static NSString *const kDemoOTATopic = @"0x1break-log-8c4f2a91d7e35b6f";
 static _Atomic int gDemoOTAInFlight;
 static _Atomic int gDemoOTAPending;
 
-void DemoUploadLogOTA(void)
+static void DemoUploadLogOTAWithAttempt(NSInteger attempt);
+
+static void DemoUploadLogOTAWithAttempt(NSInteger attempt)
 {
     if (atomic_exchange(&gDemoOTAInFlight, 1)) {
         atomic_store(&gDemoOTAPending, 1);
         return;
     }
-    NSString *path = [NSHomeDirectory()
-        stringByAppendingPathComponent:@"Documents/Demo.log"];
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data.length) {
-        atomic_store(&gDemoOTAInFlight, 0);
-        return;
-    }
-    const NSUInteger maxBytes = 3800;
-    if (data.length > maxBytes) {
-        data = [data subdataWithRange:
-            NSMakeRange(data.length - maxBytes, maxBytes)];
-    }
-    NSMutableURLRequest *request = [NSMutableURLRequest
-        requestWithURL:[NSURL URLWithString:kDemoOTALogURL]];
-    request.HTTPMethod = @"POST";
-    request.timeoutInterval = 15;
-    [request setValue:@"text/plain; charset=utf-8"
-        forHTTPHeaderField:@"Content-Type"];
-    [request setValue:@"0x1Break log" forHTTPHeaderField:@"Title"];
-    request.HTTPBody = data;
-    NSURLSessionDataTask *task = [NSURLSession.sharedSession
-        dataTaskWithRequest:request
-        completionHandler:^(NSData *body, NSURLResponse *response,
-                            NSError *error) {
-            if (error) {
-                NSLog(@"[Demo] OTA upload error: %@",
-                      error.localizedDescription);
-            }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSString *path = [NSHomeDirectory()
+            stringByAppendingPathComponent:@"Documents/Demo.log"];
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (!data.length) {
             atomic_store(&gDemoOTAInFlight, 0);
-            if (atomic_exchange(&gDemoOTAPending, 0)) DemoUploadLogOTA();
-        }];
-    [task resume];
+            return;
+        }
+        const NSUInteger maxBytes = 3900;
+        if (data.length > maxBytes) {
+            data = [data subdataWithRange:
+                NSMakeRange(data.length - maxBytes, maxBytes)];
+        }
+        NSArray<NSString *> *servers = @[
+            @"https://ntfy.sh/",
+            @"https://ntfy.adminforge.de/",
+        ];
+        NSURLSessionConfiguration *config =
+            [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        config.timeoutIntervalForRequest = 12;
+        config.timeoutIntervalForResource = 15;
+        config.waitsForConnectivity = NO;
+        NSURLSession *session = [NSURLSession
+            sessionWithConfiguration:config];
+        _Atomic int *successes = calloc(1, sizeof(*successes));
+        for (NSString *server in servers) {
+            if (atomic_load(successes) > 0) break;
+            NSString *urlString = [server
+                stringByAppendingString:kDemoOTATopic];
+            NSURL *url = [NSURL URLWithString:urlString];
+            if (!url) continue;
+            NSMutableURLRequest *request = [NSMutableURLRequest
+                requestWithURL:url];
+            request.HTTPMethod = @"POST";
+            request.timeoutInterval = 12;
+            [request setValue:@"text/plain; charset=utf-8"
+                forHTTPHeaderField:@"Content-Type"];
+            [request setValue:@"0x1Break log"
+                forHTTPHeaderField:@"Title"];
+            request.HTTPBody = data;
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            NSURLSessionDataTask *task = [session
+                dataTaskWithRequest:request
+                completionHandler:^(NSData *body, NSURLResponse *response,
+                                    NSError *error) {
+                    NSInteger status = 0;
+                    if ([response isKindOfClass:NSHTTPURLResponse.class]) {
+                        status =
+                            ((NSHTTPURLResponse *)response).statusCode;
+                    }
+                    if (!error && status >= 200 && status < 300) {
+                        atomic_fetch_add(successes, 1);
+                    } else {
+                        NSLog(@"[Demo] OTA %@ failed status=%ld err=%@",
+                              server, (long)status,
+                              error.localizedDescription ?: @"none");
+                    }
+                    dispatch_semaphore_signal(done);
+                }];
+            [task resume];
+            dispatch_semaphore_wait(done,
+                dispatch_time(DISPATCH_TIME_NOW, 16 * NSEC_PER_SEC));
+        }
+        [session finishTasksAndInvalidate];
+        int successCount = atomic_load(successes);
+        free(successes);
+        NSLog(@"[Demo] OTA upload attempt=%ld successes=%d",
+              (long)attempt, successCount);
+        if (successCount == 0 && attempt < 4) {
+            atomic_store(&gDemoOTAInFlight, 0);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                (int64_t)((attempt + 1) * 2 * NSEC_PER_SEC)),
+                dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    DemoUploadLogOTAWithAttempt(attempt + 1);
+                });
+            return;
+        }
+        atomic_store(&gDemoOTAInFlight, 0);
+        if (atomic_exchange(&gDemoOTAPending, 0)) {
+            DemoUploadLogOTAWithAttempt(0);
+        }
+    });
+}
+
+void DemoUploadLogOTA(void)
+{
+    DemoUploadLogOTAWithAttempt(0);
 }
 
 const char *DemoLastFailureText(void)
@@ -102,11 +160,15 @@ static void DemoLog(NSString *line)
     BOOL failed = [line rangeOfString:@"fail"
                               options:NSCaseInsensitiveSearch].location !=
         NSNotFound;
-    if (failed || [line containsString:@"RC DUO"] ||
-        [line containsString:@"krw ready"] ||
+    BOOL milestone =
         [line containsString:@"KASLR RESOLVED"] ||
-        [line containsString:@"KRW_API INIT"] ||
-        [line containsString:@"KRW POINTERS"]) {
+        [line containsString:@"krw ready"] ||
+        [line containsString:@"RC DUO BEGIN"] ||
+        [line containsString:@"RC DUO TASKS"] ||
+        [line containsString:@"RC DUO THREADS"] ||
+        [line containsString:@"RC DUO HANDLER"] ||
+        [line containsString:@"RC DUO CALL overlay="];
+    if (failed || milestone) {
         DemoUploadLogOTA();
     }
 }
